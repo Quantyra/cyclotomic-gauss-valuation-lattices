@@ -7,7 +7,8 @@
 
 Pure Python 3 standard library, 100% zero-float exact integer, polynomial,
 Hensel-lifting, Smith-Normal-Form, and fraction-free Bareiss arithmetic.
-Zero assert statements; every check raises RuntimeError on failure.
+Zero assert statements; failed Boolean checks raise RuntimeError (and
+non-Boolean predicate inputs raise TypeError).
 
 Scope note: This script verifies pure algebraic number theory and p-adic
 lattice results. Ordinary BPP versus BQP remains strictly open.
@@ -1164,10 +1165,13 @@ def verify_section_2_inertia_and_crt():
                 continue
             Hab = ring27.add(ring27.scale_int(a_i, G5), ring27.scale_int(b_i, G7))
             prof = ring27.valuation_profile(Hab)
-            if gcd(abs(a_i), abs(b_i)) % 3 != 0:
-                want_min = 5 if (a_i + b_i) % 3 == 0 else 3
-                check(min(prof[0], prof[3]) == want_min, f"primitive 2-weight rule at ({a_i},{b_i})")
-                check(prof not in ((5, 1, 1, 3), (7, 1, 1, 3)), "forbidden 2-weight rational profiles")
+            n_3 = vp_int(gcd(abs(a_i), abs(b_i)), 3)[0]
+            scale_3 = 3 ** n_3
+            check(a_i % scale_3 == 0 and b_i % scale_3 == 0, f"3^n divides ({a_i},{b_i})")
+            a0, b0 = a_i // scale_3, b_i // scale_3
+            want_min = 3 + 2 * n_3 + (2 if (a0 + b0) % 3 == 0 else 0)
+            check(min(prof[0], prof[3]) == want_min, f"scaled 2-weight rule at ({a_i},{b_i})")
+            check(prof not in ((5, 1, 1, 3), (7, 1, 1, 3)), f"forbidden 2-weight rational profile at ({a_i},{b_i})")
             pairs_cnt += 1
     check(pairs_cnt == 120, "120 nonzero pairs in [-5,5]^2")
     h3w_a = ring27.add(ring27.sub(G5, G7), ring27.scale_int(3, G17))
@@ -1201,6 +1205,15 @@ def verify_section_2_inertia_and_crt():
     )
     h_multilayer = ring25.add(coll_26, ring25.add(g25[3], g25[4]))
     check(ring25.valuation_at_prime(h_multilayer, 1) == 3, "F_25 least-index j_*=1 regression: v_{P_1}(G_2+2G_6+G_3+G_4) == 3")
+    # General odd-p sharpness example at p=5 (f=2, ell=24, t=1): G_1(1) - G_5(1) + G_2(1) == G_2(1) jumps 1 -> 2 at P_1
+    h_sharp5 = ring25.add(ring25.sub(g25[1], g25[5]), g25[2])
+    check(
+        ring25.valuation_at_prime(g25[1], 1) == 1
+        and ring25.valuation_at_prime(g25[5], 1) == 1
+        and h_sharp5 == g25[2]
+        and ring25.valuation_at_prime(h_sharp5, 1) == 2,
+        "odd-p 3-term sharpness example G_1 - G_5 + G_2 == G_2 at p=5",
+    )
 
     def get_gu(u, w_loc):
         return g25[(w_loc * pow(u, -1, 24)) % 24]
@@ -1256,7 +1269,11 @@ def verify_section_2_inertia_and_crt():
     H_Z = ring25.add(ring25.scale_int(5, g25[1]), ring25.add(g25[2], ring25.scale_int(2, g25[6])))
     check(ring25.valuation_profile(H_Z) == (5, 6, 6, 6), "minimal Z witness H_Z = 5G_1 + G_2 + 2G_6")
     check(vp_int(ring25.bareiss_norm_abs(H_Z), 5) == (46, 4557097789696), "H_Z Bareiss")
-    return "F_27 (100 Stickelberger, 228 pairs, 52x24x24 Bareiss, 5 CRT, 120 Z-pairs) + F_7 (10 Stickelberger) + F_25 (92 Stickelberger, multi-layer reg, H_* 32x32 Bareiss, 253-pair/36-SNF)"
+    return (
+        f"F_27 ({n_stick_27} Stickelberger, {coll_pairs} pairs, 52x24x24 Bareiss, {len(targets_crt)} CRT, {pairs_cnt} Z-pairs) "
+        f"+ F_7 ({n_stick_7} Stickelberger) + F_25 ({n_stick_25} Stickelberger, multi-layer reg, H_* 32x32 Bareiss, {pair_cnt_25}-pair/{snf_cnt_25}-SNF)",
+        n_stick_27 + n_stick_7 + n_stick_25,
+    )
 
 
 # =============================================================================
@@ -1394,12 +1411,11 @@ def verify_section_3_integral_axis_and_separations():
     # Subset {a_2, a_3} has identically zero coordinate-1 block A_1({a_2, a_3}), so it fails saturation
     a1_23 = _synth_block((1, 2), 0)
     check(all(v == 0 for row in a1_23 for v in row), "synthetic {a_2, a_3} has zero coordinate-1 block")
-    # Every singleton has at least one identically zero block, confirming d_min({a_1, a_2, a_3}) = 2
+    # Every singleton has a block vanishing modulo 2, confirming d_min({a_1, a_2, a_3}) = 2
     for idx_s in range(3):
         blk0, blk1 = _synth_block((idx_s,), 0), _synth_block((idx_s,), 1)
         check(
-            all(v == 0 for row in blk0 for v in row) or all(v == 0 for row in blk1 for v in row)
-            or all((v & 1) == 0 for row in blk1 for v in row),
+            all((v & 1) == 0 for row in blk0 for v in row) or all((v & 1) == 0 for row in blk1 for v in row),
             f"synthetic singleton {idx_s} cannot saturate",
         )
 
@@ -1451,7 +1467,10 @@ def verify_section_3_integral_axis_and_separations():
         comb = ring16.add(axis_p1, ring16.scale_int(sh, elems_5[4]))
         check(ring16.valuation_profile(comb) == (1, tgt_v7), f"W_5 explicit Z^5 realization (1,{tgt_v7})")
 
-    return "F_27 GL_4(Z_3) + F_16 (28 Stickelberger, {1,7} non-sat, {1,7,2} rank 3<8 sep, GL_8, explicit synthetic det=-2, W_5 d_min=5)"
+    return (
+        f"F_27 GL_4(Z_3) + F_16 ({n_stick_16} Stickelberger, {{1,7}} non-sat, {{1,7,2}} rank 3<8 sep, GL_8, explicit synthetic det=-2, W_5 d_min=5)",
+        n_stick_16,
+    )
 
 
 # =============================================================================
@@ -1804,31 +1823,29 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
     # Certified Smith-lifting SNF (1,18)/(18,1) replay on all 5 minimal witnesses + low-precision false-positive separation
     for h_tw, weights in ((3, (1, 11)), (1, (1, 6, 11)), (1, (1, 2, 5, 11)), (3, (1, 2, 3, 5, 14)), (7, (1, 2, 4, 8, 7))):
         els = tuple(ring16.gauss_sum(ff16, w, h_tw) for w in weights)
-        check(count_lattice_realizations(ring16, els, (1, 18))[0] > 0 and count_lattice_realizations(ring16, els, (18, 1))[0] > 0, f"SNF (1,18)/(18,1) on {weights}")
+        cnt_a, _ = count_lattice_realizations(ring16, els, (1, 18))
+        cnt_b, _ = count_lattice_realizations(ring16, els, (18, 1))
+        check(cnt_a > 0 and cnt_b > 0, f"SNF (1,18)/(18,1) on {weights}")
         for drop in range(len(weights)):
             sub_e = els[:drop] + els[drop + 1 :]
-            check(
-                count_lattice_realizations(ring16, sub_e, (1, 18))[0] == 0
-                or count_lattice_realizations(ring16, sub_e, (18, 1))[0] == 0,
-                f"SNF deletion minimality on {weights}",
-            )
+            del_a, _ = count_lattice_realizations(ring16, sub_e, (1, 18))
+            del_b, _ = count_lattice_realizations(ring16, sub_e, (18, 1))
+            check(del_a == 0 or del_b == 0, f"SNF deletion minimality on {weights}")
     # Genuine low-precision false positive: h=1, {1, 2, 13, 14}
     # Depth 4 is insufficient (passes); depth 5 already rejects it; depths 12 and 18 are certified sufficient.
     fp_els = tuple(ring16.gauss_sum(ff16, w, 1) for w in (1, 2, 13, 14))
-    check(count_lattice_realizations(ring16, fp_els, (1, 4))[0] == 4096 and count_lattice_realizations(ring16, fp_els, (4, 1))[0] == 4096, "false positive passes (1,4)/(4,1)")
+    fp_4a, _ = count_lattice_realizations(ring16, fp_els, (1, 4))
+    fp_4b, _ = count_lattice_realizations(ring16, fp_els, (4, 1))
+    check(fp_4a == 4096 and fp_4b == 4096, "false positive passes (1,4)/(4,1)")
     for drop in range(4):
         sub_fp = fp_els[:drop] + fp_els[drop + 1 :]
-        check(
-            count_lattice_realizations(ring16, sub_fp, (1, 4))[0] == 0
-            or count_lattice_realizations(ring16, sub_fp, (4, 1))[0] == 0,
-            "false positive also passes low-precision deletion check",
-        )
+        dfp_a, _ = count_lattice_realizations(ring16, sub_fp, (1, 4))
+        dfp_b, _ = count_lattice_realizations(ring16, sub_fp, (4, 1))
+        check(dfp_a == 0 or dfp_b == 0, "false positive also passes low-precision deletion check")
     for rej_depth in (5, 12, 18):
-        check(
-            count_lattice_realizations(ring16, fp_els, (1, rej_depth))[0] == 0
-            and count_lattice_realizations(ring16, fp_els, (rej_depth, 1))[0] == 0,
-            f"depth {rej_depth} rejects false positive",
-        )
+        ra, _ = count_lattice_realizations(ring16, fp_els, (1, rej_depth))
+        rb, _ = count_lattice_realizations(ring16, fp_els, (rej_depth, 1))
+        check(ra == 0 and rb == 0, f"depth {rej_depth} rejects false positive")
     for u_lbl, h_mp in pf16:
         h_l10, _ = hensel_lift_factor(phi15, h_mp, 2, 10)
         zp10 = [(1, 0, 0, 0)]
@@ -1876,7 +1893,10 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
         (412, 336, 70, 88, 348, 285),
     )
     a512 = tuple(tuple(x % 512 for x in row) for row in a_mat)
-    check(a512 == exp_a512 and det_mod_pk(a512, 2, 9) == 105, "F_64 A mod 512 & det A === 105")
+    check(a512 == exp_a512 and det_mod_pk(a512, 2, 9) == 105, "F_64 common-baseline A mod 512 & det A === 105")
+    inv_diag = pow(285, -1, 512)
+    a512_piv = tuple(tuple((inv_diag * x) % 512 for x in row) for row in a512)
+    check(det_mod_pk(a512_piv, 2, 9) == 81 and (105 * pow(285, -6, 512)) % 512 == 81, "F_64 pivot-normalized det === 81 mod 512")
     exp_r512 = (
         (229, 186, 452, 152, 488, 200),
         (452, 229, 200, 186, 152, 488),
@@ -2051,7 +2071,10 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
     for sub7 in combinations(range(9), 7):
         check(any({r, r + 3, r + 6}.issubset(sub7) for r in (0, 1, 2)), "any 7 ninth roots contain a dependent triple")
 
-    return "D_16={2,3,4,5} (90 cases + (1,18) SNF + false-pos depths 4,5,12,18) & F_64 (372 Stickelberger, J_11 6/6 axes, 66/66 dets, exact gap=5)"
+    return (
+        f"D_16={sorted(all_sizes)} (90 cases + (1,18) SNF + false-pos depths 4,5,12,18) & F_64 ({n_stick_64} Stickelberger, J_11 6/6 axes, 66/66 dets, exact gap={len(j11) - len(w_list)})",
+        n_stick_64,
+    )
 
 
 # =============================================================================
@@ -2313,7 +2336,10 @@ def verify_section_5_infinite_nonmatroid_tower():
                     sol_cnt += 1
     check(sol_cnt == 1024, "exact 1024 even-(x,y) solutions mod 512 on (26,4)")
 
-    return "f=6,12,18 tower (g=6,144,7776; 144x144 Stickelberger) + 252 exact Galois ids + J'_11 (6/6 axes, 66/66 dets)"
+    return (
+        f"f=6,12,18 tower (g=6,144,7776; 144x144 Stickelberger) + {gal_count} exact Galois ids + J'_11 (6/6 axes, {nz_512}/66 mod 512, 66/66 mod 2^19)",
+        0,
+    )
 
 
 def main():
@@ -2325,17 +2351,20 @@ def main():
         ("Section 5 (Theorem 5: Uniform Infinite Non-Matroidal Tower f=6r & J'_11)", verify_section_5_infinite_nonmatroid_tower),
     )
     print("=" * 96)
-    print("EXACT ZERO-FLOAT VERIFICATION: Cyclotomic Gauss-Sum p-Adic Valuation Lattices")
+    print("EXACT INTEGER VERIFICATION: Cyclotomic Gauss-Sum p-Adic Valuation Lattices")
     print("=" * 96)
+    total_stick = 0
     for title, fn in stages:
         ts = time.monotonic_ns()
-        summary = fn()
+        summary, n_stick = fn()
+        total_stick += n_stick
         dt_ms = (time.monotonic_ns() - ts) // 1_000_000
         print(f"  [PASS] {title} ({dt_ms} ms)")
         print(f"         -> {summary}")
+    check(total_stick == 602, f"expected 602 total Stickelberger leading-residue congruences, got {total_stick}")
     total_ms = (time.monotonic_ns() - t0) // 1_000_000
     print("=" * 96)
-    print(f"ALL 4/4 VERIFICATION STAGES PASSED (exact integer arithmetic, 602 Stickelberger congruences) in {total_ms} ms.")
+    print(f"ALL {len(stages)}/{len(stages)} VERIFICATION STAGES PASSED (exact integer arithmetic, {total_stick} Stickelberger congruences) in {total_ms} ms.")
     print("Scope: Pure algebraic number theory / p-adic lattice results; ordinary BPP vs BQP remains OPEN.")
     print("=" * 96)
 
