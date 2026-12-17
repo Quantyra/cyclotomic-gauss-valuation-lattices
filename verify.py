@@ -141,12 +141,14 @@ def det_mod_pk(mat, p, k):
             return 0
         piv = a[col][col]
         pk_piv = 1 if best_v == 0 else (p ** best_v)
+        check(piv % pk_piv == 0, "det_mod_pk pivot divisible by p^best_v")
         piv_unit = piv // pk_piv
         det_acc = (det_acc * piv_unit) % mod
         inv_unit = pow(piv_unit, -1, mod)
         for r in range(col + 1, n):
             val_r = a[r][col]
             if val_r != 0:
+                check(val_r % pk_piv == 0, "det_mod_pk entry divisible by p^best_v")
                 fac = ((val_r // pk_piv) * inv_unit) % mod
                 a[r][col] = 0
                 for j in range(col + 1, n):
@@ -272,6 +274,7 @@ def snf_lattice_index_mod(mat, nc, p, m_v, mod):
                 work[i][piv_idx], work[i][bj] = work[i][bj], work[i][piv_idx]
         piv_exps.append(best_v)
         pk = 1 if best_v == 0 else (p ** best_v)
+        check(work[piv_idx][piv_idx] % pk == 0, "snf pivot divisible by p^best_v")
         u = work[piv_idx][piv_idx] // pk
         inv_u = pow(u, -1, mod)
         row_p = work[piv_idx]
@@ -281,6 +284,7 @@ def snf_lattice_index_mod(mat, nc, p, m_v, mod):
         for i in range(piv_idx + 1, nr):
             val_i = work[i][piv_idx]
             if val_i != 0:
+                check(best_v == 0 or (val_i % pk == 0), "snf elimination entry divisible by p^best_v")
                 fac = val_i if best_v == 0 else (val_i // pk)
                 work[i][piv_idx] = 0
                 for j in range(piv_idx + 1, nc):
@@ -828,6 +832,35 @@ class CyclotomicRing:
         mat = [[cols[c][r] for c in range(dim)] for r in range(dim)]
         return abs(bareiss_det_int(mat))
 
+    def verify_stickelberger_leading_residues(self, ff, gauss_map=None):
+        """Directly verify v_{P_u}(G_w(1)) = s_p and v_{P_u}(G_w(1) + D^{-1} pi^{s_p}) > s_p for all (u, w)."""
+        check((ff.q - 1) % self.ell == 0, "incompatible finite field for Stickelberger check")
+        k_ratio = (ff.q - 1) // self.ell
+        one_el = tuple(tuple(1 if (j == 0 and i == 0) else 0 for i in range(self.d_ell)) for j in range(self.d_p))
+        if self.p == 2:
+            pi_el = tuple(tuple(-2 if (j == 0 and i == 0) else 0 for i in range(self.d_ell)) for j in range(self.d_p))
+        else:
+            pi_el = tuple(
+                tuple((-1 if j == 0 else (1 if j == 1 else 0)) if i == 0 else 0 for i in range(self.d_ell))
+                for j in range(self.d_p)
+            )
+        pi_pows = [one_el]
+        checked = 0
+        for w in range(1, self.ell):
+            gw = gauss_map[w] if (gauss_map is not None and w in gauss_map) else self.gauss_sum(ff, w, 0)
+            for u_i, _ in self.primes:
+                a_uw = k_ratio * ((u_i * w) % self.ell)
+                _, sp, dw = stickelberger_base_p_data(a_uw, self.p, ff.f)
+                while len(pi_pows) <= sp:
+                    pi_pows.append(self.mul(pi_pows[-1], pi_el))
+                check(self.valuation_at_prime(gw, u_i) == sp, f"Stickelberger val F_{ff.q} (u={u_i}, w={w})")
+                inv_d = pow(dw, -1, self.p)
+                diff = self.add(gw, self.scale_int(inv_d, pi_pows[sp]))
+                v_diff = self.valuation_at_prime(diff, u_i)
+                check(v_diff is None or v_diff > sp, f"Stickelberger leading residue F_{ff.q} (u={u_i}, w={w})")
+                checked += 1
+        return checked
+
 
 def count_lattice_realizations(ring, elems, target_profile):
     """Exact SNF inclusion-exclusion count of c in (Z/p^M Z)^d attaining target_profile."""
@@ -869,6 +902,7 @@ def count_lattice_realizations(ring, elems, target_profile):
                 r_req = (req - j_pi + e - 1) // e
                 if r_req <= 0:
                     continue
+                check(m_v >= r_req, "nonnegative SNF scale exponent")
                 scale = p ** (m_v - r_req)
                 for row in local_blocks[i_p][j_pi]:
                     rows.append([(c * scale) % mod for c in row])
@@ -963,8 +997,10 @@ def verify_section_2_inertia_and_crt():
     ring27 = CyclotomicRing(26, 3, pf27)
     check(ring27.deg_total == 24, "[L:Q] = 24 for F_27")
 
-    # Full 25-weight Stickelberger & inertia-character rigidity table
+    # Full 25-weight Stickelberger valuation + leading-residue & inertia-character rigidity table
     g27_untw = {w: ring27.gauss_sum(ff27, w, 0) for w in range(1, 26)}
+    n_stick_27 = ring27.verify_stickelberger_leading_residues(ff27, g27_untw)
+    check(n_stick_27 == 100, f"expected 100 F_27 Stickelberger leading-residue checks, got {n_stick_27}")
     s3_tab, d_tab = {}, {}
     for w in range(1, 26):
         g_m1 = ring27.gauss_sum(ff27, w, 13)
@@ -974,7 +1010,6 @@ def verify_section_2_inertia_and_crt():
             _, sp, dw = stickelberger_base_p_data((u * w) % 26, 3, 3)
             s3_tab[(u, w)] = sp
             d_tab[(u, w)] = dw
-            check(ring27.valuation_at_prime(g27_untw[w], u) == sp, f"Stickelberger F_27 (u={u}, w={w})")
             check((sp & 1) == (w & 1), "inertia parity congruence")
     check([s3_tab[(u, 5)] for u in u27] == [3, 5, 1, 3], "v(G_5) = (3,5,1,3)")
     check([s3_tab[(u, 7)] for u in u27] == [3, 1, 5, 3], "v(G_7) = (3,1,5,3)")
@@ -1037,15 +1072,17 @@ def verify_section_2_inertia_and_crt():
             f"uniform all-prime Frobenius-orbit jump h={h_orb}",
         )
 
-    # Prime-field f=1 twist-invariance & unique-minimum control over F_7 (ell=6, p=7, single prime above 7)
+    # Prime-field f=1 twist-invariance & unique-minimum control over F_7 (ell=6, p=7, two primes above 7 in Q(zeta_6))
     ff7 = FiniteFieldFpf(7, (0, 1), (3,))
     ring7 = CyclotomicRing(6, 7, ((1, (2, 1)), (5, (4, 1))))
+    n_stick_7 = ring7.verify_stickelberger_leading_residues(ff7)
+    check(n_stick_7 == 10, f"expected 10 F_7 Stickelberger leading-residue checks, got {n_stick_7}")
     for k_t in range(6):
         g1_7 = ring7.gauss_sum(ff7, 1, k_t)
         g2_7 = ring7.gauss_sum(ff7, 2, k_t)
         check(ring7.valuation_profile(ring7.add(g1_7, g2_7)) == (1, 4), f"F_7 twist-invariant unique min at k={k_t}")
 
-    # Local b_1 mod 27 witnesses at P_1 and P_17, and arbitrary same-inertia cross-orbit jumps h=1,2,3
+    # Local b_1 mod 27 witnesses for H_2(1) at P_1 and P_17, and arbitrary same-inertia cross-orbit jumps h=1,2,3
     b1_h2 = ring27.to_pi_basis(h2_tw[0])[1]
     for u_col, want_rem in ((1, (9, 0, 0)), (17, (18, 0, 0))):
         H_27, _ = hensel_lift_factor(ring27.phi_ell, ring27.prime_map[u_col], 3, 3)
@@ -1059,6 +1096,7 @@ def verify_section_2_inertia_and_crt():
         H_lift, _ = hensel_lift_factor(ring27.phi_ell, h_p1, 3, h_depth + 2)
         _, r5 = poly_divmod_monic_mod_m(pi_g5, H_lift, mod_n)
         _, r7 = poly_divmod_monic_mod_m(pi_g7, H_lift, mod_n)
+        check(all(c % 3 == 0 for c in r5) and all(c % 3 == 0 for c in r7), f"F_27 b_1 divisible by 3 at h={h_depth}")
         u5 = tuple(c // 3 for c in r5)
         u7 = tuple(c // 3 for c in r7)
         H_h1, _ = hensel_lift_factor(ring27.phi_ell, h_p1, 3, h_depth + 1)
@@ -1099,7 +1137,9 @@ def verify_section_2_inertia_and_crt():
         H_T = ring27.zero_elem()
         for idx, u in enumerate(u27):
             w_u = w_tup[idx]
-            shift = (tgt[idx] - s3_tab[(u, w_u)]) // 2
+            diff_t = tgt[idx] - s3_tab[(u, w_u)]
+            check(diff_t >= 0 and diff_t % 2 == 0, f"CRT shift nonnegative even for {tgt} at u={u}")
+            shift = diff_t // 2
             c_u = tuple(((3 ** shift) * c) % mod_3_5 for c in D_f27[u])
             H_T = ring27.add(H_T, ring27.scale_unramified(c_u, g27_untw[w_u]))
         check(ring27.valuation_profile(H_T) == tgt, f"CRT target {tgt}")
@@ -1144,6 +1184,23 @@ def verify_section_2_inertia_and_crt():
     ring25 = CyclotomicRing(24, 5, pf25)
     check(ring25.deg_total == 32, "[L:Q] = 32 for F_25")
     g25 = {w: ring25.gauss_sum(ff25, w, 0) for w in range(1, 24)}
+    n_stick_25 = ring25.verify_stickelberger_leading_residues(ff25, g25)
+    check(n_stick_25 == 92, f"expected 92 F_25 Stickelberger leading-residue checks, got {n_stick_25}")
+
+    # Permanent regression check for Theorem 1(2) least-index j_* Laurent-layer rule:
+    # At P_1 over F_25, H = G_2 + 2*G_6 + G_3 + G_4 has m_0=2, v_{P_1}(G_2+2*G_6)=6, v_{P_1}(G_3)=3, v_{P_1}(G_4)=4,
+    # so both raw layers j=1 (depth 3) and j=2 (depth 4) survive and the least index j_*=1 gives v_{P_1}(H)=3 (not 4).
+    coll_26 = ring25.add(g25[2], ring25.scale_int(2, g25[6]))
+    check(
+        ring25.valuation_at_prime(g25[2], 1) == 2
+        and ring25.valuation_at_prime(g25[6], 1) == 2
+        and ring25.valuation_at_prime(coll_26, 1) == 6
+        and ring25.valuation_at_prime(g25[3], 1) == 3
+        and ring25.valuation_at_prime(g25[4], 1) == 4,
+        "F_25 multi-layer regression term valuations at P_1",
+    )
+    h_multilayer = ring25.add(coll_26, ring25.add(g25[3], g25[4]))
+    check(ring25.valuation_at_prime(h_multilayer, 1) == 3, "F_25 least-index j_*=1 regression: v_{P_1}(G_2+2G_6+G_3+G_4) == 3")
 
     def get_gu(u, w_loc):
         return g25[(w_loc * pow(u, -1, 24)) % 24]
@@ -1178,17 +1235,20 @@ def verify_section_2_inertia_and_crt():
     for w in range(1, 24):
         for idx_u, u in enumerate(u25):
             check(profs25[w][idx_u] % 4 == (u * w) % 4, "F_25 inertia law v_{P_u}(G_w) === u*w (mod 4)")
+        if w % 4 == 2:
+            check(profs25[w] in ((2, 6, 2, 6), (6, 2, 6, 2)), f"F_25 class-2 profile for w={w}")
     # Verify across all C(23,2) = 253 pairs that NO 2-weight Z-combination realizes (5,6,6,6):
-    # Requires one w1 === 1 (mod 4) (giving 5 === 1 at P_1) and one w2 === 2 (mod 4) (giving 6 === 2 at P_7, P_13, P_19)
-    # since distinct inertia classes never cancel!
+    # Inertia pruning leaves 36 pairs with {w1 mod 4, w2 mod 4} == {1, 2}, verified via exact SNF.
     pair_cnt_25 = 0
+    snf_cnt_25 = 0
     for w1, w2 in combinations(range(1, 24), 2):
         pair_cnt_25 += 1
         r1, r2 = w1 % 4, w2 % 4
         if {r1, r2} == {1, 2}:
+            snf_cnt_25 += 1
             c_pair, _ = count_lattice_realizations(ring25, (g25[w1], g25[w2]), (5, 6, 6, 6))
             check(c_pair == 0, f"2-weight pair ({w1},{w2}) unexpectedly realized (5,6,6,6)")
-    check(pair_cnt_25 == 253, "253 F_25 weight pairs classified")
+    check(pair_cnt_25 == 253 and snf_cnt_25 == 36, "253 F_25 weight pairs classified (36 inertia-surviving SNF checks)")
     D_25 = poly_mul_mod_m((2, 1, 1), (2, 4, 1), 1000000)
     H_ur = ring25.add(ring25.scale_int(5, g25[1]), ring25.scale_unramified(D_25, g25[2]))
     check(ring25.valuation_profile(H_ur) == (5, 6, 6, 6), "O_E witness H_ur for (5,6,6,6)")
@@ -1196,7 +1256,7 @@ def verify_section_2_inertia_and_crt():
     H_Z = ring25.add(ring25.scale_int(5, g25[1]), ring25.add(g25[2], ring25.scale_int(2, g25[6])))
     check(ring25.valuation_profile(H_Z) == (5, 6, 6, 6), "minimal Z witness H_Z = 5G_1 + G_2 + 2G_6")
     check(vp_int(ring25.bareiss_norm_abs(H_Z), 5) == (46, 4557097789696), "H_Z Bareiss")
-    return "F_27 (228 pairs, 52x24x24 Bareiss, 5 CRT targets, 120 Z-pairs) + F_25 ((3,4,5,6) 32x32 Bareiss & 253-pair support-3)"
+    return "F_27 (100 Stickelberger, 228 pairs, 52x24x24 Bareiss, 5 CRT, 120 Z-pairs) + F_7 (10 Stickelberger) + F_25 (92 Stickelberger, multi-layer reg, H_* 32x32 Bareiss, 253-pair/36-SNF)"
 
 
 # =============================================================================
@@ -1253,6 +1313,8 @@ def verify_section_3_integral_axis_and_separations():
     pf16 = tuple((u, ff16.frobenius_minpoly(ff16.pow_gen(-u))) for u in (1, 7))
     check(pf16 == ((1, (1, 0, 0, 1, 1)), (7, (1, 1, 0, 0, 1))), "F_16 Stickelberger prime factors")
     ring16 = CyclotomicRing(15, 2, pf16)
+    n_stick_16 = ring16.verify_stickelberger_leading_residues(ff16)
+    check(n_stick_16 == 28, f"expected 28 F_16 Stickelberger leading-residue checks, got {n_stick_16}")
 
     # Canonical Frobenius invariance vs twisted non-invariance
     for w in range(1, 15):
@@ -1292,6 +1354,7 @@ def verify_section_3_integral_axis_and_separations():
         crems = []
         for el in elems_8:
             _, rm = poly_divmod_monic_mod_m(el[0], hl6, 64)
+            check(all((c & 1) == 0 for c in rm), "W_8 Gauss sum divisible by 2")
             crems.append(tuple(((rm[ci] if ci < len(rm) else 0) >> 1) % 32 for ci in range(4)))
         for ci in range(4):
             rows_8.append(tuple(crems[wi][ci] for wi in range(8)))
@@ -1302,16 +1365,43 @@ def verify_section_3_integral_axis_and_separations():
             comb8 = ring16.add(comb8, ring16.scale_int(cw, el))
         check(ring16.valuation_profile(comb8) == tgt_8, f"W_8 explicit realization {tgt_8}")
 
-    # Synthetic residue-vs.-integral counterexample over Z_2[alpha]/(alpha^2+alpha+1): a_1=(1,2*alpha), a_2=(0,1), a_3=(0,alpha)
-    b1_2 = ((0, 1), (2, 0))
-    check(fp_matrix_rank(b1_2, 2) == 1, "synthetic mod-2 kernel nontrivial")
-    check(det_mod_pk(b1_2, 2, 10) == 1022, "synthetic det(B_1) = -2 === 1022 mod 1024")
-    for x1 in range(1, 64, 2):
+    # Synthetic residue-vs.-integral counterexample over O_1 x O_2 with O_i = Z_2[alpha]/(alpha^2+alpha+1):
+    # Explicitly construct columns in basis (1, alpha) at each coordinate: a_1=(1,2*alpha), a_2=(0,1), a_3=(0,alpha)
+    synth_cols = (
+        ((1, 0), (0, 2)),  # a_1 = (1, 2*alpha)
+        ((0, 0), (1, 0)),  # a_2 = (0, 1)
+        ((0, 0), (0, 1)),  # a_3 = (0, alpha)
+    )
+
+    def _synth_block(col_indices, coord_idx):
+        return tuple(tuple(synth_cols[c][coord_idx][r] for c in col_indices) for r in (0, 1))
+
+    # Subset {a_1, a_2}: nontrivial mod-2 kernel in B_1 = A_2({a_1, a_2}), yet det(B_1) = -2 != 0 (no integral kernel)
+    b1_12 = _synth_block((0, 1), 1)
+    a1_12 = _synth_block((0, 1), 0)
+    check(b1_12 == ((0, 1), (2, 0)) and a1_12 == ((1, 0), (0, 0)), "synthetic {a_1, a_2} block matrices")
+    check(fp_matrix_rank(b1_12, 2) == 1, "synthetic mod-2 kernel nontrivial")
+    check(det_mod_pk(b1_12, 2, 10) == 1022, "synthetic det(B_1) = -2 === 1022 mod 1024")
+    for x1 in range(64):
         for x2 in range(64):
-            check((x2 % 64 != 0) or ((2 * x1) % 64 != 0), "synthetic mod-64 unit-axis exclusion")
-    # Adjoining a_3 = (0, alpha): {a_1, a_3} realizes (1, 0) = a_1 - 2*a_3 and (0, alpha) = a_3, giving d_min = 2
-    check((1 - 2 * 0, 0 - 2 * 0) == (1, 0) and (0 - 2 * 0, 2 - 2 * 1) == (0, 0), "synthetic {a_1, a_3} exact axis (1,0)")
-    check(det_mod_pk(((1, 0), (0, 1)), 2, 10) == 1, "synthetic {a_2, a_3} has zero coordinate-1 support (fails)")
+            c1 = tuple((x1 * synth_cols[0][0][r] + x2 * synth_cols[1][0][r]) % 64 for r in (0, 1))
+            c2 = tuple((x1 * synth_cols[0][1][r] + x2 * synth_cols[1][1][r]) % 64 for r in (0, 1))
+            if any((v & 1) == 1 for v in c1):
+                check(c2 != (0, 0), "synthetic {a_1, a_2} mod-64 unit-axis exclusion")
+    # Adjoining a_3 = (0, alpha): {a_1, a_3} realizes exact axes (1,0) = a_1 - 2*a_3 and (0,alpha) = a_3
+    ax1_13 = tuple(tuple(synth_cols[0][j][r] - 2 * synth_cols[2][j][r] for r in (0, 1)) for j in (0, 1))
+    check(ax1_13 == ((1, 0), (0, 0)) and synth_cols[2] == ((0, 0), (0, 1)), "synthetic {a_1, a_3} exact unit axes")
+    # Subset {a_2, a_3} has identically zero coordinate-1 block A_1({a_2, a_3}), so it fails saturation
+    a1_23 = _synth_block((1, 2), 0)
+    check(all(v == 0 for row in a1_23 for v in row), "synthetic {a_2, a_3} has zero coordinate-1 block")
+    # Every singleton has at least one identically zero block, confirming d_min({a_1, a_2, a_3}) = 2
+    for idx_s in range(3):
+        blk0, blk1 = _synth_block((idx_s,), 0), _synth_block((idx_s,), 1)
+        check(
+            all(v == 0 for row in blk0 for v in row) or all(v == 0 for row in blk1 for v in row)
+            or all((v & 1) == 0 for row in blk1 for v in row),
+            f"synthetic singleton {idx_s} cannot saturate",
+        )
 
     # Genuine intermediate witness h=7, W_5 = (1, 2, 4, 8, 7): 2 = g < d_min = 5 < fg = 8
     w5 = (1, 2, 4, 8, 7)
@@ -1333,6 +1423,7 @@ def verify_section_3_integral_axis_and_separations():
     cols_u1 = []
     for el in elems_5:
         _, r1 = poly_divmod_monic_mod_m(el[0], h1_lift, 256)
+        check(all(c % 2 == 0 for c in r1), "W_5 Gauss sum divisible by 2 at P_1")
         cols_u1.append(tuple(((r1[ci] if ci < len(r1) else 0) // 2) % 128 for ci in range(4)))
     mat4 = tuple(tuple(cols_u1[c][r] for c in range(4)) for r in range(4))
     for tgt_v1, delta in ((4, 8), (7, 64)):
@@ -1346,6 +1437,7 @@ def verify_section_3_integral_axis_and_separations():
     h7_11, _ = hensel_lift_factor(ring16.phi_ell, ring16.prime_map[7], 2, 11)
     _, rg1 = poly_divmod_monic_mod_m(ring16.gauss_sum(ff16, 1, 0)[0], h7_11, 2048)
     _, rg7 = poly_divmod_monic_mod_m(ring16.gauss_sum(ff16, 7, 0)[0], h7_11, 2048)
+    check(len(rg1) == 1 and len(rg7) == 1 and rg1[0] % 2 == 0 and rg7[0] % 2 == 0, "F_16 canonical scalars divisible by 2 at P_7")
     s1_7, s5_7 = (rg1[0] // 2) % 1024, (rg7[0] // 2) % 1024
     ratio_s = (s1_7 * pow(s5_7, -1, 1024)) % 1024
     d7 = dets_w5[7]
@@ -1359,7 +1451,7 @@ def verify_section_3_integral_axis_and_separations():
         comb = ring16.add(axis_p1, ring16.scale_int(sh, elems_5[4]))
         check(ring16.valuation_profile(comb) == (1, tgt_v7), f"W_5 explicit Z^5 realization (1,{tgt_v7})")
 
-    return "F_27 GL_4(Z_3) + F_16 {1,7} non-sat, {1,7,2} rank 3<8 sep, GL_8, synthetic det=-2, & W_5 d_min=5 (10 dets)"
+    return "F_27 GL_4(Z_3) + F_16 (28 Stickelberger, {1,7} non-sat, {1,7,2} rank 3<8 sep, GL_8, explicit synthetic det=-2, W_5 d_min=5)"
 
 
 # =============================================================================
@@ -1399,10 +1491,13 @@ def _ker_basis_mod2_from_4xk(cols, work_prec, max_total_v=16):
         new_prec = cur_prec - best_v
         check(new_prec > max_total_v, "insufficient remaining bit precision")
         new_mod = 1 << new_prec
+        mask_v = (1 << best_v) - 1
+        check((pv & mask_v) == 0, "pivot divisible by 2^best_v")
         inv_odd = pow(pv >> best_v, -1, new_mod)
         for c in range(piv_c + 1, k):
             vc = a[r][c]
             if vc:
+                check((vc & mask_v) == 0, "elimination entry divisible by 2^best_v")
                 q = ((vc >> best_v) * inv_odd) % new_mod
                 a[r][c] = 0
                 for rr in range(r + 1, 4):
@@ -1554,6 +1649,8 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
     ff16 = FiniteFieldFpf(2, (1, 1, 0, 0, 1))
     pf16 = ((1, (1, 0, 0, 1, 1)), (7, (1, 1, 0, 0, 1)))
     ring16 = CyclotomicRing(15, 2, pf16)
+    n_stick_16 = ring16.verify_stickelberger_leading_residues(ff16)
+    check(n_stick_16 == 28, f"expected 28 F_16 Stickelberger leading-residue checks, got {n_stick_16}")
     phi15 = ring16.phi_ell
 
     # Galois Vandermonde unit-discriminant & Cramer replacement identity mod 2^10 for u=1,7
@@ -1649,6 +1746,10 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
         for h in range(15):
             col1, col7, col1_m2, col7_m2 = {}, {}, {}, {}
             for w in adm:
+                check(
+                    (g0_1[w] & ((1 << q1) - 1)) == 0 and (g0_7[w] & ((1 << q7) - 1)) == 0,
+                    f"admissible F_16 canonical sum w={w} divisible by 2^q",
+                )
                 s1, s7 = g0_1[w] >> q1, g0_7[w] >> q7
                 p_k = (-h * w) % 15
                 c1 = tuple((s1 * z1[p_k][j]) % shift_mod for j in range(4))
@@ -1712,6 +1813,7 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
                 f"SNF deletion minimality on {weights}",
             )
     # Genuine low-precision false positive: h=1, {1, 2, 13, 14}
+    # Depth 4 is insufficient (passes); depth 5 already rejects it; depths 12 and 18 are certified sufficient.
     fp_els = tuple(ring16.gauss_sum(ff16, w, 1) for w in (1, 2, 13, 14))
     check(count_lattice_realizations(ring16, fp_els, (1, 4))[0] == 4096 and count_lattice_realizations(ring16, fp_els, (4, 1))[0] == 4096, "false positive passes (1,4)/(4,1)")
     for drop in range(4):
@@ -1721,7 +1823,12 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
             or count_lattice_realizations(ring16, sub_fp, (4, 1))[0] == 0,
             "false positive also passes low-precision deletion check",
         )
-    check(count_lattice_realizations(ring16, fp_els, (1, 18))[0] == 0 and count_lattice_realizations(ring16, fp_els, (18, 1))[0] == 0, "certified (1,18)/(18,1) rejects false positive")
+    for rej_depth in (5, 12, 18):
+        check(
+            count_lattice_realizations(ring16, fp_els, (1, rej_depth))[0] == 0
+            and count_lattice_realizations(ring16, fp_els, (rej_depth, 1))[0] == 0,
+            f"depth {rej_depth} rejects false positive",
+        )
     for u_lbl, h_mp in pf16:
         h_l10, _ = hensel_lift_factor(phi15, h_mp, 2, 10)
         zp10 = [(1, 0, 0, 0)]
@@ -1731,9 +1838,24 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
         c_fp = [[zp10[(-w) % 15][r] for w in (1, 2, 13, 14)] for r in range(4)]
         check(det_mod_pk(c_fp, 2, 10) == 1022, f"false positive det C^({u_lbl}) === -2 mod 1024")
 
-    # --- Part B: Six-prime F_64 canonical W (d_min=6) & non-scalar 3-twist-class J_11 (d_min=11, gap=5) ---
+    # --- Part B: Six-prime F_64 canonical W (d_min=6) & non-scalar 3-twist-class J_11 (d_min=11, exact gap=5) ---
     u_primes, w_list, _, lifts, gs_w, a_mat, r_mat, c3, c21, p_vec, q_vec, gauss_sum_z63 = _build_f64_gauss_bundle()
     mod19, mod16, mod15 = 1 << 19, 1 << 16, 1 << 15
+
+    # Direct Stickelberger valuation + leading-residue check for ALL 62 x 6 = 372 (u, w) pairs over F_64
+    n_stick_64 = 0
+    for w_all in range(1, 63):
+        gw_all = gs_w[w_all] if w_all in gs_w else gauss_sum_z63(w_all, 0)
+        for p_idx, (u_i, _) in enumerate(u_primes):
+            s2 = ((u_i * w_all) % 63).bit_count()
+            m_s1 = 1 << (s2 + 1)
+            _, rem_g = poly_divmod_monic_mod_m(gw_all, lifts[p_idx], m_s1)
+            check(rem_g == (1 << s2,), f"F_64 Stickelberger val & leading residue u={u_i}, w={w_all}")
+            gw_shifted = (gw_all[0] + ((-2) ** s2),) + gw_all[1:]
+            _, rem_s = poly_divmod_monic_mod_m(gw_shifted, lifts[p_idx], m_s1)
+            check(rem_s == (0,), f"F_64 v(G_w(1) + (-2)^s2) > s2 at u={u_i}, w={w_all}")
+            n_stick_64 += 1
+    check(n_stick_64 == 372, f"expected 372 F_64 Stickelberger leading-residue checks, got {n_stick_64}")
 
     # Exact global Z[zeta_63] identities
     for wb, wd in ((1, 2), (13, 26), (22, 44), (31, 62), (43, 23)):
@@ -1792,10 +1914,16 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
     for t in range(6):
         e_t = min(v2_int(r_mat[1][t]), v2_int(r_mat[2][t]))
         check(e_t == exp_et[t], f"J_11 e_{t+1}")
+        mask_et = (1 << e_t) - 1
+        check((r_mat[1][t] & mask_et) == 0 and (r_mat[2][t] & mask_et) == 0, f"J_11 2^e_t | R_2t, R_3t at t={t}")
         xt, yt = r_mat[1][t] >> e_t, r_mat[2][t] >> e_t
         check((xt & 1) == 1 or (yt & 1) == 1, "J_11 unit in F_4")
-        u_t = (3 * (((xt * r_mat[0][t] - yt * r_mat[1][t]) % mod19) >> 1)) % mod15
-        v_t = (u_t + 3 * (((yt * r_mat[1][t]) % mod19) >> 2)) % mod15
+        num_u = (xt * r_mat[0][t] - yt * r_mat[1][t]) % mod19
+        num_v = (yt * r_mat[1][t]) % mod19
+        check(num_u % 2 == 0, f"J_11 integral u numerator divisible by 2 at t={t}")
+        check(num_v % 4 == 0, f"J_11 integral v correction divisible by 4 at t={t}")
+        u_t = (3 * (num_u // 2)) % mod15
+        v_t = (u_t + 3 * (num_v // 4)) % mod15
         coeffs = (
             tuple((xt * r_mat[i][t] - u_t * p_vec[i] - v_t * q_vec[i]) % mod15 for i in (1, 3, 4, 5))
             + tuple((yt * r_mat[j][t] - u_t * p_vec[j] - v_t * q_vec[j]) % mod15 for j in (0, 2, 3, 4, 5))
@@ -1844,14 +1972,86 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
             check(det_mod_pk(mat, 2, 19) != 0, f"J_11 del w={w_del}, t={t} nonzero mod 2^19")
             if t == 0:
                 check(det_mod_pk(mat, 2, 9) == exp_d1[w_del], f"J_11 del w={w_del} pinned det mod 512")
-    check(len(set(w_list) | set(j11)) == 13 and len(j11) - len(w_list) == 5, "same-pool |S|=13, gap=5")
+    # Exact same-pool gap(S) = 5 closure on S = W union J_11 (|S| = 13):
+    # A 12-element subset S \ {w_0} can be minimal only if w_0 in W cap J_11 = {10, 22, 31, 43}.
+    s_pool = tuple(sorted(set(w_list) | set(j11)))
+    w_inter_j11 = tuple(w for w in w_list if w in j11)
+    check(len(s_pool) == 13 and w_inter_j11 == (10, 22, 31, 43), "S = W union J_11 has |S|=13 and W cap J_11 = {10,22,31,43}")
+    # Case w_0 = 10 (w_2): missing coord 2 in both z and z^2 blocks; at target t=1 (P_19, 1-indexed t=2),
+    # R_{2,2} is odd while u*p_2 + v*q_2 = (4/3)(v-u) in 4*Z_2 forces both x and y even (non-saturating).
+    check((r_mat[1][1] & 1) == 1 and p_vec[1] % 4 == 0 and q_vec[1] % 4 == 0, "S \\ {10} forces x,y even at t=2")
+    for x8 in range(8):
+        for y8 in range(8):
+            for u8 in range(8):
+                for v8 in range(8):
+                    eq1 = (x8 * r_mat[1][1] - u8 * p_vec[1] - v8 * q_vec[1]) % 8
+                    eq2 = (y8 * r_mat[1][1] - u8 * p_vec[1] - v8 * q_vec[1]) % 8
+                    if eq1 == 0 and eq2 == 0:
+                        check(((x8 | y8) & 1) == 0, "S \\ {10} mod-8 check at t=2")
+    # Case w_0 = 22 (w_4): missing coord 4 in z-block and coord 2 in z^2-block; at target t=3 (1-indexed t=4),
+    # R_{4,4} is odd with p_4,q_4 even (forcing x even) and v_2(R_{2,4})=1 with 4 | (p_2, q_2) (forcing y even).
+    check(
+        (r_mat[3][3] & 1) == 1 and p_vec[3] % 2 == 0 and q_vec[3] % 2 == 0
+        and v2_int(r_mat[1][3]) == 1 and p_vec[1] % 4 == 0 and q_vec[1] % 4 == 0,
+        "S \\ {22} forces x,y even at t=4",
+    )
+    for x8 in range(8):
+        for y8 in range(8):
+            for u8 in range(8):
+                for v8 in range(8):
+                    eq1 = (x8 * r_mat[3][3] - u8 * p_vec[3] - v8 * q_vec[3]) % 8
+                    eq2 = (y8 * r_mat[1][3] - u8 * p_vec[1] - v8 * q_vec[1]) % 8
+                    if eq1 == 0 and eq2 == 0:
+                        check(((x8 | y8) & 1) == 0, "S \\ {22} mod-8 check at t=4")
+    # Cases w_0 = 31 (w_5, idx 4) and w_0 = 43 (w_6, idx 5): S \ {w_0, 3} (size 11, using weight 21 alone) saturates!
+    for drop_w, drop_i in ((31, 4), (43, 5)):
+        sub11 = tuple(w for w in w_list if w != drop_w) + (2, 26, 44, 62, 23, 21)
+        check(len(sub11) == 11 and set(sub11).issubset(set(s_pool) - {drop_w}), f"S \\ {{{drop_w}, 3}} proper 11-subset")
+        sub_cols = []
+        for w in sub11:
+            g_tw = gauss_sum_z63(w, 21)
+            p_polys = []
+            for h_l in lifts:
+                _, rem = poly_divmod_monic_mod_m(g_tw, h_l, mod16)
+                check(all((c & 1) == 0 for c in rem), f"sub11 twisted sum w={w} divisible by 2")
+                p_polys.append(tuple(((rem[k] if k < len(rem) else 0) >> 1) % mod15 for k in range(6)))
+            sub_cols.append(tuple(p_polys))
+        for t in range(6):
+            ri_t, r2_t = r_mat[drop_i][t], r_mat[1][t]
+            vi_t, v2_t = v2_int(ri_t), v2_int(r2_t)
+            check(max(vi_t, v2_t) >= 2, f"max(v2(R_{drop_i+1},{t+1}), v2(R_2,{t+1})) >= 2")
+            et = min(vi_t, v2_t)
+            mask_et = (1 << et) - 1
+            check((ri_t & mask_et) == 0 and (r2_t & mask_et) == 0, "2^et divides R_it, R_2t")
+            xt = (r2_t >> et) % mod15
+            yt = (ri_t >> et) % mod15
+            check((xt & 1) == 1 or (yt & 1) == 1, f"S \\ {{{drop_w}, 3}} unit axis mod 2 at t={t}")
+            prod_r = ri_t * r2_t
+            shift_v = et + 2
+            check((prod_r & ((1 << shift_v) - 1)) == 0, f"2^(et+2) | R_it * R_2t for drop {drop_w}, t={t}")
+            vt = (3 * (prod_r >> shift_v)) % mod15
+            z_idxs = tuple(i for i in range(6) if i != drop_i)
+            z2_idxs = (0, 2, 3, 4, 5)
+            coeffs = (
+                tuple((xt * r_mat[i][t] - vt * q_vec[i]) % mod15 for i in z_idxs)
+                + tuple((yt * r_mat[j][t] - vt * q_vec[j]) % mod15 for j in z2_idxs)
+                + ((-vt) % mod15,)
+            )
+            for p_idx in range(6):
+                comb = [sum(coeffs[wi] * sub_cols[wi][p_idx][k] for wi in range(11)) % mod15 for k in range(6)]
+                if p_idx != t:
+                    check(tuple(comb) == (0, 0, 0, 0, 0, 0), f"S \\ {{{drop_w}, 3}} off-target zero at t={t}, p={p_idx}")
+                else:
+                    want = tuple((xt * z1_loc[t][k] + yt * z2_loc[t][k]) % mod15 for k in range(6))
+                    check(tuple(comb) == want and any((c & 1) == 1 for c in comb), f"S \\ {{{drop_w}, 3}} unit axis at t={t}")
+    check(len(j11) - len(w_list) == 5, "exact same-pool gap(W union J_11) = 5")
 
     # Phi_9(X) = X^6 + X^3 + 1 three-triple obstruction control
     check(cyclotomic_poly_int(9) == (1, 0, 0, 1, 0, 0, 1), "Phi_9(X) = X^6 + X^3 + 1")
     for sub7 in combinations(range(9), 7):
         check(any({r, r + 3, r + 6}.issubset(sub7) for r in (0, 1, 2)), "any 7 ninth roots contain a dependent triple")
 
-    return "D_16={2,3,4,5} (90 cases + (1,18) SNF + false-pos) & F_64 J_11 (6/6 axes, 66/66 dets, gap=5)"
+    return "D_16={2,3,4,5} (90 cases + (1,18) SNF + false-pos depths 4,5,12,18) & F_64 (372 Stickelberger, J_11 6/6 axes, 66/66 dets, exact gap=5)"
 
 
 # =============================================================================
@@ -1867,10 +2067,14 @@ def verify_section_5_infinite_nonmatroid_tower():
     )
     for f_val, exp_ell, exp_h, exp_g, exp_gap in tower:
         ell = (1 << f_val) - 1
+        check(ell % 3 == 0, f"f={f_val} 3 | ell")
         h = ell // 3
         phi_ell = euler_phi_int(ell)
         check(ell == exp_ell and ell % 9 == 0 and h == exp_h and h % 3 == 0, f"f={f_val} divisibility")
-        check(phi_ell * phi_ell > ell and phi_ell > (1 << ((f_val // 2) - 1)), f"f={f_val} phi(ell) > sqrt(ell) > 2^(3r-1)")
+        check(
+            phi_ell * phi_ell > ell and ell > (1 << (f_val - 2)) and phi_ell > (1 << ((f_val // 2) - 1)),
+            f"f={f_val} phi(ell) > sqrt(ell) > 2^(3r-1)",
+        )
         check(phi_ell % f_val == 0 and phi_ell // f_val == exp_g and (2 * exp_g - 1) - exp_g == exp_gap, f"f={f_val} g & gap")
         ua, ub = 1, 1 + h
         check(gcd(ua, ell) == 1 and gcd(ub, ell) == 1 and ua % 3 == 1 and ub % 3 == 1, f"f={f_val} u_a, u_b")
@@ -1947,7 +2151,7 @@ def verify_section_5_infinite_nonmatroid_tower():
                 gal_count += 1
     check(gal_count == 252, "252 exact unreduced Z[zeta_63] Galois identities")
 
-    # Modular equivariance tau(A)=P_tau A, tau(C_3)=P_tau C_3, tau(R)=R P_tau^{-1}, tau(p)=p
+    # Direct modular equivariance: tau(A)=P_tau A, tau(C_3)=P_tau C_3, independent inversion tau(A)^{-1} == R P_tau^{-1}, tau(p)=p
     orb_to_idx = {}
     for idx, ui in enumerate(u_vals):
         cur = ui
@@ -1956,16 +2160,37 @@ def verify_section_5_infinite_nonmatroid_tower():
             cur = (2 * cur) % 63
     for k_auto in u_vals:
         perm = tuple(orb_to_idx[(k_auto * ui) % 63] for ui in u_vals)
+        tau_a = [[0] * 6 for _ in range(6)]
         for j, wj in enumerate(w_list):
             tau_gw = galois_apply_z63(gs_w[wj], k_auto)
             for i in range(6):
                 _, rem = poly_divmod_monic_mod_m(tau_gw, lifts[i], mod20)
-                check(len(rem) == 1 and (rem[0] & 1) == 0 and ((rem[0] >> 1) % mod19) == a_mat[perm[i]][j], "tau(A) == P_tau A")
+                check(len(rem) == 1 and (rem[0] & 1) == 0, "tau(G_w) scalar even mod 2^20")
+                val_ij = (rem[0] >> 1) % mod19
+                check(val_ij == a_mat[perm[i]][j], "tau(A) == P_tau A")
+                tau_a[i][j] = val_ij
+        tau_c3 = [0] * 6
         tau_g3 = galois_apply_z63(gs_w[3], k_auto)
         for i in range(6):
             _, rem = poly_divmod_monic_mod_m(tau_g3, lifts[i], mod20)
-            check(len(rem) == 1 and (rem[0] & 1) == 0 and ((rem[0] >> 1) % mod19) == c3[perm[i]], "tau(C_3) == P_tau C_3")
-            check(sum(r_mat[i][perm[t]] * c3[perm[t]] for t in range(6)) % mod19 == p_vec[i], "tau(p) == p")
+            check(len(rem) == 1 and (rem[0] & 1) == 0, "tau(G_3) scalar even mod 2^20")
+            val_c = (rem[0] >> 1) % mod19
+            check(val_c == c3[perm[i]], "tau(C_3) == P_tau C_3")
+            tau_c3[i] = val_c
+        # Independently invert tau(A) mod 2^19 via Newton lifting from P_tau^{-1} mod 2
+        tau_r = [[1 if i == perm[j] else 0 for j in range(6)] for i in range(6)]
+        cur_b = 1
+        while cur_b < 19:
+            cur_b = min(2 * cur_b, 19)
+            cm = 1 << cur_b
+            ar = [[sum(tau_a[i][t] * tau_r[t][j] for t in range(6)) % cm for j in range(6)] for i in range(6)]
+            tm = [[((2 if i == j else 0) - ar[i][j]) % cm for j in range(6)] for i in range(6)]
+            tau_r = [[sum(tau_r[i][t] * tm[t][j] for t in range(6)) % cm for j in range(6)] for i in range(6)]
+        for i in range(6):
+            for j in range(6):
+                check(sum(tau_a[i][t] * tau_r[t][j] for t in range(6)) % mod19 == (1 if i == j else 0), "tau(A)*tau(R)==I_6")
+                check(tau_r[i][j] == r_mat[i][perm[j]], "independent tau(A)^{-1} == R P_tau^{-1}")
+            check(sum(tau_r[i][t] * tau_c3[t] for t in range(6)) % mod19 == p_vec[i], "independent tau(R)*tau(C_3) == p")
 
     # Nonvanishing of R and zero row proportionality with rows a=0, b=5
     a_idx, b_idx = 0, 5
@@ -1986,6 +2211,7 @@ def verify_section_5_infinite_nonmatroid_tower():
         p_polys = []
         for h_l in lifts:
             _, rem = poly_divmod_monic_mod_m(g_tw, h_l, mod16)
+            check(all((c & 1) == 0 for c in rem), f"J'_11 twisted sum w={w} divisible by 2")
             p_polys.append(tuple(((rem[k] if k < len(rem) else 0) >> 1) % mod15 for k in range(6)))
         tw_cols.append(tuple(p_polys))
     z1_loc, z2_loc = [], []
@@ -1995,6 +2221,7 @@ def verify_section_5_infinite_nonmatroid_tower():
         z1_loc.append(r1 + (0,) * (6 - len(r1)))
         z2_loc.append(r2 + (0,) * (6 - len(r2)))
 
+    check((p_vec[a_idx] & 1) == 0 and (p_vec[b_idx] & 1) == 0, "p_a, p_b divisible by 2")
     a_prime = (p_vec[a_idx] >> 1) % mod15
     b_prime = (p_vec[b_idx] >> 1) % mod15
     check((a_prime & 1) == 1 and (b_prime & 1) == 1, "a', b' odd units")
@@ -2003,6 +2230,8 @@ def verify_section_5_infinite_nonmatroid_tower():
         va, vb = v2_int(ra), v2_int(rb)
         e_t = min(va, vb)
         check(max(va, vb) >= 1, "max(r_a, r_b) >= 1")
+        mask_et = (1 << e_t) - 1
+        check((ra & mask_et) == 0 and (rb & mask_et) == 0, "2^e_t | R_{a,t}, R_{b,t}")
         xt = (a_prime * (rb >> e_t)) % mod15
         yt = (b_prime * (ra >> e_t)) % mod15
         prod_ab = ra * rb
@@ -2106,7 +2335,7 @@ def main():
         print(f"         -> {summary}")
     total_ms = (time.monotonic_ns() - t0) // 1_000_000
     print("=" * 96)
-    print(f"ALL 4/4 VERIFICATION STAGES PASSED (0 floats, 0 asserts) in {total_ms} ms.")
+    print(f"ALL 4/4 VERIFICATION STAGES PASSED (exact integer arithmetic, 602 Stickelberger congruences) in {total_ms} ms.")
     print("Scope: Pure algebraic number theory / p-adic lattice results; ordinary BPP vs BQP remains OPEN.")
     print("=" * 96)
 
