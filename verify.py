@@ -1597,9 +1597,14 @@ def _gf2_poly_mod_int(a, m):
 def _build_f64_gauss_bundle():
     """Build exact F_64 = F_2[alpha]/(alpha^6+alpha+1), Z[zeta_63] canonical/twisted Gauss sums, A, R, C_3, C_21."""
     mod_f64 = (1 << 6) | (1 << 1) | 1
+    check(fp_poly_is_irreducible((1, 1, 0, 0, 0, 0, 1), 2), "F_64 modulus X^6+X+1 irreducible mod 2")
     pows = [1]
     for _ in range(62):
         pows.append(_gf2_poly_mod_int(_gf2_poly_mul_int(pows[-1], 2), mod_f64))
+    check(
+        len(set(pows)) == 63 and _gf2_poly_mod_int(_gf2_poly_mul_int(pows[-1], 2), mod_f64) == 1,
+        "F_64 generator primitive of order 63",
+    )
     tr_tab = {}
     for x in range(64):
         s, cur = 0, x
@@ -1607,6 +1612,7 @@ def _build_f64_gauss_bundle():
             s ^= cur
             cur = _gf2_poly_mod_int(_gf2_poly_mul_int(cur, cur), mod_f64)
         tr_tab[x] = s
+    check(all(v in (0, 1) for v in tr_tab.values()), "F_64 trace lands in F_2")
     phi63 = cyclotomic_poly_int(63)
     z_pows = [(1,) + (0,) * 35]
     for _ in range(62):
@@ -1636,7 +1642,10 @@ def _build_f64_gauss_bundle():
         (22, (1, 1, 0, 1, 1, 0, 1)),
     )
     w_list = (1, 10, 13, 22, 31, 43)
+    prod_h63 = (1,)
     for u_i, h_mp in u_primes:
+        check(fp_poly_is_irreducible(h_mp, 2), f"F_64 factor h_{u_i} irreducible mod 2")
+        prod_h63 = poly_mul_mod_m(prod_h63, h_mp, 2)
         rt = pows[(-u_i) % 63]
         acc, xp = 0, 1
         for coeff in h_mp:
@@ -1644,6 +1653,7 @@ def _build_f64_gauss_bundle():
                 acc ^= xp
             xp = _gf2_poly_mod_int(_gf2_poly_mul_int(xp, rt), mod_f64)
         check(acc == 0, f"F_64 Stickelberger root check u={u_i}")
+    check(prod_h63 == poly_mod_m(phi63, 2), "F_64 prime factors product == Phi_63 mod 2")
     prec = 20
     mod20, mod19 = 1 << 20, 1 << 19
     lifts = tuple(hensel_lift_factor(phi63, h_mp, 2, prec)[0] for _, h_mp in u_primes)
@@ -1683,11 +1693,11 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
     ring16 = CyclotomicRing(15, 2, pf16)
     phi15 = ring16.phi_ell
 
-    # Galois Vandermonde unit-discriminant & Cramer replacement identity mod 2^10 for u=1,7
-    mod10 = 1 << 10
+    # Galois Vandermonde unit-discriminant & exact generalized Cramer identity mod 2^24 across r = 1, 2, 3, 4 for u=1,7
+    mod24 = 1 << 24
 
     def ok_mul(a, b, hl):
-        _, r = poly_divmod_monic_mod_m(poly_mul_mod_m(a, b, mod10), hl, mod10)
+        _, r = poly_divmod_monic_mod_m(poly_mul_mod_m(a, b, mod24), hl, mod24)
         return r + (0,) * (4 - len(r))
 
     def ok_det(mat, hl):
@@ -1699,30 +1709,37 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
             sub = [row[:col] + row[col + 1 :] for row in mat[1:]]
             term = ok_mul(mat[0][col], ok_det(sub, hl), hl)
             for i in range(4):
-                acc[i] = (acc[i] + term[i]) % mod10 if (col & 1) == 0 else (acc[i] - term[i]) % mod10
+                acc[i] = (acc[i] + term[i]) % mod24 if (col & 1) == 0 else (acc[i] - term[i]) % mod24
         return tuple(acc)
 
+    cramer_cases = (
+        (1, (1,), (2,)),                    # r = 1
+        (1, (1, 2), (0, 3)),                # r = 2
+        (7, (2, 7), (1, 2)),                # r = 2
+        (1, (1, 2, 7), (0, 1, 3)),          # r = 3
+        (3, (1, 3, 5), (0, 2, 3)),          # r = 3
+        (3, (1, 2, 3, 5), (0, 1, 2, 3)),    # r = 4
+    )
     for u_lbl, h_mp in pf16:
-        h_l10, _ = hensel_lift_factor(phi15, h_mp, 2, 10)
-        zp10 = [(1, 0, 0, 0)]
+        h_l24, _ = hensel_lift_factor(phi15, h_mp, 2, 24)
+        zp24 = [(1, 0, 0, 0)]
         for _ in range(14):
-            _, rem = poly_divmod_monic_mod_m((0,) + zp10[-1], h_l10, mod10)
-            zp10.append(rem + (0,) * (4 - len(rem)))
-        v_mat = [[zp10[((1 << a) * b) % 15] for b in range(4)] for a in range(4)]
-        det_v = ok_det(v_mat, h_l10)
+            _, rem = poly_divmod_monic_mod_m((0,) + zp24[-1], h_l24, mod24)
+            zp24.append(rem + (0,) * (4 - len(rem)))
+        v_mat = [[zp24[((1 << a) * b) % 15] for b in range(4)] for a in range(4)]
+        det_v = ok_det(v_mat, h_l24)
         check(tuple(x & 1 for x in det_v) == (1, 0, 0, 0), f"det(V) unit at u={u_lbl}")
-        for h_tw, w_sub, r_sub in ((1, (1, 2), (0, 3)), (3, (1, 2, 3, 5), (0, 1, 2, 3))):
-            c_sub = [[zp10[(-h_tw * w) % 15][r] for w in w_sub] for r in r_sub]
-            det_c = det_mod_pk(c_sub, 2, 10)
+        for h_tw, w_sub, r_sub in cramer_cases:
+            c_sub = [[zp24[(-h_tw * w) % 15][r] for w in w_sub] for r in r_sub]
+            det_c = det_mod_pk(c_sub, 2, 24)
             v_rep = [list(row) for row in v_mat]
             for idx_r, r_col in enumerate(r_sub):
                 e_col = (-h_tw * w_sub[idx_r]) % 15
                 for a in range(4):
-                    v_rep[a][r_col] = zp10[((1 << a) * e_col) % 15]
-            det_vr = ok_det(v_rep, h_l10)
-            lhs = tuple((det_c * det_v[i]) % mod10 for i in range(4))
-            neg_vr = tuple((-det_vr[i]) % mod10 for i in range(4))
-            check(lhs == det_vr or lhs == neg_vr, f"Cramer replacement identity at u={u_lbl}")
+                    v_rep[a][r_col] = zp24[((1 << a) * e_col) % 15]
+            det_vr = ok_det(v_rep, h_l24)
+            lhs = tuple((det_c * det_v[i]) % mod24 for i in range(4))
+            check(lhs == det_vr, f"exact generalized Cramer identity r={len(r_sub)} at u={u_lbl}, h={h_tw}")
 
     # Precompute 2^48 canonical local F_16 data & enumerate ALL 90 (6 baselines x 15 twists)
     prec = 48
