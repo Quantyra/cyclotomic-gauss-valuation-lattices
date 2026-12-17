@@ -324,6 +324,17 @@ def poly_sub_mod_m(a, b, m):
     return poly_mod_m(res, m)
 
 
+def poly_mul_int(a, b):
+    """Exact unreduced integer polynomial product in Z[X]."""
+    res = [0] * (len(a) + len(b) - 1)
+    for i, ai in enumerate(a):
+        if ai:
+            for j, bj in enumerate(b):
+                if bj:
+                    res[i + j] += ai * bj
+    return poly_trim(res)
+
+
 def poly_mul_mod_m(a, b, m):
     res = [0] * (len(a) + len(b) - 1)
     for i, ai in enumerate(a):
@@ -1262,7 +1273,8 @@ def verify_section_2_inertia_and_crt():
             c_pair, _ = count_lattice_realizations(ring25, (g25[w1], g25[w2]), (5, 6, 6, 6))
             check(c_pair == 0, f"2-weight pair ({w1},{w2}) unexpectedly realized (5,6,6,6)")
     check(pair_cnt_25 == 253 and snf_cnt_25 == 36, "253 F_25 weight pairs classified (36 inertia-surviving SNF checks)")
-    D_25 = poly_mul_mod_m((2, 1, 1), (2, 4, 1), 1000000)
+    D_25 = poly_mul_int((2, 1, 1), (2, 4, 1))
+    check(D_25 == (4, 10, 8, 5, 1), "exact integer polynomial (X^2+X+2)(X^2+4X+2)")
     H_ur = ring25.add(ring25.scale_int(5, g25[1]), ring25.scale_unramified(D_25, g25[2]))
     check(ring25.valuation_profile(H_ur) == (5, 6, 6, 6), "O_E witness H_ur for (5,6,6,6)")
     check(vp_int(ring25.bareiss_norm_abs(H_ur), 5) == (46, 778745567160260965441), "H_ur Bareiss")
@@ -1665,11 +1677,10 @@ def _build_f64_gauss_bundle():
 
 def verify_section_4_spectrum_nonmatroid_and_f64():
     # --- Part A: F_16 complete spectrum D_16 = {2, 3, 4, 5} & same-pool non-matroidality ---
+    # (The 28 F_16 Stickelberger leading-residue congruences are already verified once in Section 3.)
     ff16 = FiniteFieldFpf(2, (1, 1, 0, 0, 1))
     pf16 = ((1, (1, 0, 0, 1, 1)), (7, (1, 1, 0, 0, 1)))
     ring16 = CyclotomicRing(15, 2, pf16)
-    n_stick_16 = ring16.verify_stickelberger_leading_residues(ff16)
-    check(n_stick_16 == 28, f"expected 28 F_16 Stickelberger leading-residue checks, got {n_stick_16}")
     phi15 = ring16.phi_ell
 
     # Galois Vandermonde unit-discriminant & Cramer replacement identity mod 2^10 for u=1,7
@@ -2064,7 +2075,9 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
                 else:
                     want = tuple((xt * z1_loc[t][k] + yt * z2_loc[t][k]) % mod15 for k in range(6))
                     check(tuple(comb) == want and any((c & 1) == 1 for c in comb), f"S \\ {{{drop_w}, 3}} unit axis at t={t}")
-    check(len(j11) - len(w_list) == 5, "exact same-pool gap(W union J_11) = 5")
+    # Minimality of W (size 6), minimality of J_11 (size 11), and the 4-case exclusion of size-12 minimal subsets
+    # together establish exact gap(W union J_11) = 11 - 6 = 5.
+    gap_f64 = len(j11) - len(w_list)
 
     # Phi_9(X) = X^6 + X^3 + 1 three-triple obstruction control
     check(cyclotomic_poly_int(9) == (1, 0, 0, 1, 0, 0, 1), "Phi_9(X) = X^6 + X^3 + 1")
@@ -2072,7 +2085,7 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
         check(any({r, r + 3, r + 6}.issubset(sub7) for r in (0, 1, 2)), "any 7 ninth roots contain a dependent triple")
 
     return (
-        f"D_16={sorted(all_sizes)} (90 cases + (1,18) SNF + false-pos depths 4,5,12,18) & F_64 ({n_stick_64} Stickelberger, J_11 6/6 axes, 66/66 dets, exact gap={len(j11) - len(w_list)})",
+        f"D_16={sorted(all_sizes)} (90 cases + (1,18) SNF + false-pos depths 4,5,12,18) & F_64 ({n_stick_64} Stickelberger, J_11 6/6 axes, 66/66 dets, exact gap={gap_f64})",
         n_stick_64,
     )
 
@@ -2082,13 +2095,16 @@ def verify_section_4_spectrum_nonmatroid_and_f64():
 # =============================================================================
 
 def verify_section_5_infinite_nonmatroid_tower():
-    # --- Part A: Tower invariants across f = 6, 12, 18 & exhaustive Stickelberger A === I_g (mod 2) for f=6, 12 ---
+    # --- Part A: Tower invariants at f=6,12,18 & Stickelberger-exponent binary-weight audit at f=6,12 ---
+    # Exact gaps g-1 (5, 143, 7775) follow analytically from Theorem 5; this loop verifies ell, h, g=phi(ell)/f,
+    # orbit separation, 3*u_b === 3 (mod ell), and (at f=6,12) the binary-weight congruence wt_2(<u_i w_j>_ell)==1 iff i==j
+    # (36 entries also verified on direct F_64 Gauss sums below; 20,736 entries at f=12 conditional on Stickelberger's theorem).
     tower = (
-        (6, 63, 21, 6, 5),
-        (12, 4_095, 1_365, 144, 143),
-        (18, 262_143, 87_381, 7_776, 7_775),
+        (6, 63, 21, 6),
+        (12, 4_095, 1_365, 144),
+        (18, 262_143, 87_381, 7_776),
     )
-    for f_val, exp_ell, exp_h, exp_g, exp_gap in tower:
+    for f_val, exp_ell, exp_h, exp_g in tower:
         ell = (1 << f_val) - 1
         check(ell % 3 == 0, f"f={f_val} 3 | ell")
         h = ell // 3
@@ -2098,7 +2114,7 @@ def verify_section_5_infinite_nonmatroid_tower():
             phi_ell * phi_ell > ell and ell > (1 << (f_val - 2)) and phi_ell > (1 << ((f_val // 2) - 1)),
             f"f={f_val} phi(ell) > sqrt(ell) > 2^(3r-1)",
         )
-        check(phi_ell % f_val == 0 and phi_ell // f_val == exp_g and (2 * exp_g - 1) - exp_g == exp_gap, f"f={f_val} g & gap")
+        check(phi_ell % f_val == 0 and phi_ell // f_val == exp_g, f"f={f_val} g = phi(ell)/f")
         ua, ub = 1, 1 + h
         check(gcd(ua, ell) == 1 and gcd(ub, ell) == 1 and ua % 3 == 1 and ub % 3 == 1, f"f={f_val} u_a, u_b")
         check((3 * ua) % ell == 3 and (3 * ub) % ell == 3, f"f={f_val} 3*u_a === 3*u_b === 3")
@@ -2337,7 +2353,7 @@ def verify_section_5_infinite_nonmatroid_tower():
     check(sol_cnt == 1024, "exact 1024 even-(x,y) solutions mod 512 on (26,4)")
 
     return (
-        f"f=6,12,18 tower (g=6,144,7776; 144x144 Stickelberger) + {gal_count} exact Galois ids + J'_11 (6/6 axes, {nz_512}/66 mod 512, 66/66 mod 2^19)",
+        f"f=6,12,18 tower invariants (g=6,144,7776) + 36 direct F_64 & 20736 f=12 wt_2 audit + {gal_count} Galois ids + J'_11 (6/6 axes, {nz_512}/66 mod 512, 66/66 mod 2^19)",
         0,
     )
 

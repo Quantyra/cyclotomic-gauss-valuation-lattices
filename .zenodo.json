@@ -2,7 +2,7 @@
   "title": "Integral-Axis Saturation and Unbounded Same-Pool Non-Matroidality of Multi-Weight Cyclotomic Gauss-Sum p-Adic Valuation Lattices",
   "upload_type": "publication",
   "publication_type": "preprint",
-  "description": "<p>We investigate the joint multi-prime p-adic valuation profiles (v_{P_1}(H), ..., v_{P_g}(H)) realized by additive linear combinations H = sum_{w in W} c_w G_w(t) of twisted and untwisted multiplicative Gauss sums over finite extension fields F_{p^f} inside L = Q(zeta_ell, zeta_p) (ell | p^f - 1, gcd(ell, p) = 1). First, we prove an inertia-character rigidity theorem, an inertia-class minimum principle (with the exact least-index j_* Laurent-layer rule after leading cancellation), and a complete CRT classification of realizable multi-prime valuation profiles over every intermediate coefficient ring O_{K_0} subseteq R subseteq O_E = Z[zeta_ell] inside the p-unramified field E: two-term equal-valuation collisions jump only by multiples of e = p - 1, whereas for every odd prime p &gt; 2 a genuine ramified +1 jump requires at least three terms across two inertia classes (sharp in every odd characteristic when the field and weight pool are chosen appropriately), certified by explicit four-prime witnesses over F_{27} (H_3 = G_5 - G_7 + G_8 jumping solely at P_1 from (3,1,1,2) to (4,1,1,2) via 52 exact 24x24 Bareiss norms across all 26 twists of H_2, H_3) and F_{25} (four simultaneous p = 5 jumps hitting (3,4,5,6) via a 32x32 Bareiss norm), alongside Galois congruence obstructions over Z. Second, for rational combinations Z^{|W|}, we prove an exact modulo-p^M Smith Normal Form inclusion-exclusion formula, a necessary-and-sufficient p-adic integral-axis saturation criterion (A_j(J) K_j(J) != 0 mod p for all 1 &lt;= j &lt;= g), and, for every saturating compatible-inertia pool S, exact support bounds g &lt;= d_min(S) &lt;= rank_{Q_p}(A_S) &lt;= d_p g &lt;= fg and |J| &gt;= g - 1 + max_j r_j(J) for every saturating subset J subseteq S; over F_{16}, explicit twisted witnesses separate finite target success from saturation ({1,7} at h = 1), separate full valuation saturation from 8-dimensional ambient module surjectivity ({1,7,2} at h = 5, rank 3 &lt; 8), and realize an irredundant intermediate minimal support 2 = g &lt; d_min(W_5) = 5 &lt; fg = 8 at h = 7, W_5 = (1,2,4,8,7). Third, via a consistent-embedding Galois Vandermonde-Hadamard minor bound (v_2 &lt;= 16 in the local power basis, unimodularly equivalent to pivot normalization) and certified sufficient Smith-lifting SNF thresholds at depths 18 and 12 (rejecting the depth-4 false positive h = 1, {1,2,13,14}, which already fails at depth 5), we determine the complete F_{16} minimal-support spectrum D_{16} = {2, 3, 4, 5}, exhibit an explicit same-pool non-matroidality witness S = {1,2,3,5,11,14} at h = 3 (minimal supports of sizes 2 and 5, exact gap 3), and construct a non-scalar F_{64} witness J_{11} (6 &lt; d_min = 11 &lt; 36, exact same-pool gap 5). Fourth, we prove a uniform infinite binary-field theorem: for every f = 6r (r &gt;= 1), ell = 2^f - 1, h = ell/3, and g = phi(ell)/f, a single 2g-weight pool S_f = W union J over F_{2^f} contains inclusion-minimal valuation-saturating supports of sizes g and 2g - 1, establishing an exact unbounded same-pool equicardinality gap gap(S_f) = g - 1 &gt; 2^{3r-1}/(6r) - 1 -&gt; infinity via Galois equivariance, rationality of p = RC in Q^g, and a single weight-3 correction column. The concrete finite computations in Section 6 (including 602 direct Stickelberger leading-residue congruences across all five example fields, the 90-case F_{16} spectrum, and the finite F_{64} and tower checks) are reproduced in a standalone pure-Python exact-integer script (verify.py).</p><p>This is a pure algebraic number theory and p-adic valuation-lattice theorem harvested from the Quantyra BPP/BQP exploratory research program; ordinary BPP versus BQP remains strictly open. This is an informal AI-assisted mathematical preprint with executable pure-Python checks, not Lean certification (formal_coverage = 0) or external human peer review.</p>",
+  "description": "<p>We investigate the joint multi-prime p-adic valuation profiles (v_{P_1}(H), ..., v_{P_g}(H)) realized by additive linear combinations H = sum_{w in W} c_w G_w(t) of twisted and untwisted multiplicative Gauss sums over finite extension fields F_{p^f} inside L = Q(zeta_ell, zeta_p) (ell | p^f - 1, gcd(ell, p) = 1). First, we prove an inertia-character rigidity theorem, an inertia-class minimum principle (with the exact least-index j_* Laurent-layer rule after leading cancellation), and a complete CRT classification of realizable multi-prime valuation profiles over every intermediate coefficient ring O_{K_0} subseteq R subseteq O_E = Z[zeta_ell] inside the p-unramified field E: two-term equal-valuation collisions jump only by multiples of e = p - 1, whereas for every odd prime p &gt; 2 a genuine ramified +1 jump requires at least three terms across two inertia classes (sharp in every odd characteristic when the field and weight pool are chosen appropriately), illustrated by explicit four-prime witnesses over F_{27} (H_3 = G_5 - G_7 + G_8 jumping solely at P_1 from (3,1,1,2) to (4,1,1,2), certified by local Hensel valuations and cross-checked by 52 exact 24x24 Bareiss norms across all 26 twists of H_2, H_3) and F_{25} (four simultaneous p = 5 jumps hitting (3,4,5,6), certified by local Hensel valuations and cross-checked by a 32x32 Bareiss norm), alongside Galois congruence obstructions over Z. Second, for rational combinations Z^{|W|}, we prove an exact modulo-p^M Smith Normal Form inclusion-exclusion formula, a necessary-and-sufficient p-adic integral-axis saturation criterion (A_j(J) K_j(J) != 0 mod p for all 1 &lt;= j &lt;= g), and, for every saturating compatible-inertia pool S, sharp support bounds: every inclusion-minimal saturating subset J in M(S) satisfies g &lt;= |J| &lt;= rank_{Q_p}(A_J) &lt;= d_p g &lt;= fg (whence g &lt;= d_min(S) &lt;= rank_{Q_p}(A_S) &lt;= d_p g &lt;= fg and gap(S) &lt;= (d_p - 1)g) and |J| &gt;= g - 1 + max_j r_j(J); over F_{16}, valuation saturation never requires Q_2-rank exceeding g, and explicit twisted witnesses separate finite target success from saturation ({1,7} at h = 1) and realize an inclusion-minimal, non-scalar, non-surjective intermediate support 2 = g &lt; d_min(W_5) = 5 &lt; fg = 8 at h = 7, W_5 = (1,2,4,8,7) (rank 5 &lt; 8). Third, via a consistent-embedding Galois Vandermonde-Hadamard minor bound (v_2 &lt;= 16 in the local power basis, unimodularly equivalent to pivot normalization) and certified sufficient Smith-lifting SNF thresholds at depths 18 and 12 (rejecting the depth-4 false positive h = 1, {1,2,13,14}, which already fails at depth 5), we determine the complete F_{16} minimal-support spectrum D_{16} = {2, 3, 4, 5}, exhibit an explicit same-pool non-matroidality witness S = {1,2,3,5,11,14} at h = 3 (minimal supports of sizes 2 and 5, exact gap 3), and construct a non-scalar F_{64} witness J_{11} (6 &lt; d_min = 11 &lt; 36, exact same-pool gap 5). Fourth, we prove a uniform infinite binary-field theorem: for every f = 6r (r &gt;= 1), ell = 2^f - 1, h = ell/3, and g = phi(ell)/f, a single 2g-weight pool S_f = W union J over F_{2^f} contains inclusion-minimal valuation-saturating supports of sizes g and 2g - 1, establishing an exact unbounded same-pool equicardinality gap gap(S_f) = g - 1 &gt; 2^{3r-1}/(6r) - 1 -&gt; infinity via Galois equivariance, rationality of rho = RC in Q^g, and a single weight-3 correction column. The concrete finite computations in Section 6 (including 602 direct Stickelberger leading-residue congruences across all five example fields, the 90-case F_{16} spectrum, and the finite F_{64} and tower checks) are reproduced in a standalone pure-Python exact-integer script (verify.py).</p><p>This is a pure algebraic number theory and p-adic valuation-lattice theorem harvested from the Quantyra BPP/BQP exploratory research program; ordinary BPP versus BQP remains strictly open. This is an informal AI-assisted mathematical preprint with executable pure-Python checks, not Lean certification (formal_coverage = 0) or external human peer review.</p>",
   "creators": [
     {
       "name": "Fredriksen, Daniel",
@@ -28,6 +28,16 @@
       "relation": "references"
     },
     {
+      "identifier": "10.1515/crll.1935.172.151",
+      "scheme": "doi",
+      "relation": "references"
+    },
+    {
+      "identifier": "10.1016/S0021-9800(66)80018-2",
+      "scheme": "doi",
+      "relation": "references"
+    },
+    {
       "identifier": "10.2307/1971226",
       "scheme": "doi",
       "relation": "references"
@@ -38,7 +48,7 @@
       "relation": "references"
     },
     {
-      "identifier": "10.1016/S0021-9800(66)80018-2",
+      "identifier": "10.4064/aa118-1-2",
       "scheme": "doi",
       "relation": "references"
     },
@@ -48,7 +58,17 @@
       "relation": "references"
     },
     {
+      "identifier": "10.1016/j.jnt.2017.05.020",
+      "scheme": "doi",
+      "relation": "references"
+    },
+    {
       "identifier": "10.2140/astat.2022.13.1",
+      "scheme": "doi",
+      "relation": "references"
+    },
+    {
+      "identifier": "10.1090/proc/17168",
       "scheme": "doi",
       "relation": "references"
     },
