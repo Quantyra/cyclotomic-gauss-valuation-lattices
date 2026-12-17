@@ -2174,6 +2174,9 @@ def verify_section_5_infinite_nonmatroid_tower():
 
     # --- Part B: Full F_64 Galois equivariance (252 exact Z[zeta_63] identities) & single-column witness J'_11 ---
     u_primes, w_list, z_pows, lifts, gs_w, a_mat, r_mat, c3, _, p_vec, _, gauss_sum_z63 = _build_f64_gauss_bundle()
+    for i in range(6):
+        for j in range(6):
+            check((a_mat[i][j] & 1) == (1 if i == j else 0), "Stage 4 direct F_64 A mod 2 == I_6")
     mod20, mod19, mod16, mod15 = 1 << 20, 1 << 19, 1 << 16, 1 << 15
     u_vals = tuple(u_i for u_i, _ in u_primes)
     all_w = w_list + (3,)
